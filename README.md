@@ -1,8 +1,23 @@
-![Rusty Bench](docs/images/banner.svg)
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Bench: Recognize and format development data offline"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Bench</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#work-with-a-sample">Work with a sample</a> &middot; <a href="#privacy">Privacy</a> &middot; <a href="#build-and-tests">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Bench/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
-# Bench
+Inspect small JSON, CSV and URL samples offline on Windows. Paste a sample, review the detected format and preview a transformation before copying or exporting the result.
 
-An offline workbench for inspecting and transforming small developer data samples on Windows. [Download the latest Windows release](https://github.com/rusty-win-tools/Bench/releases/latest).
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Bench/releases/latest/download/Bench-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Bench/releases/latest/download/Bench-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Bench/releases/latest/download/Bench-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Bench/releases/latest/download/Bench-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Bench** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Bench.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Bench/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
 
 ## Work with a sample
 
@@ -40,3 +55,16 @@ cargo clippy --locked --all-targets -- -D warnings
 ```
 
 Tests use synthetic data and an isolated, self-cleaning file for the no-overwrite export check. The release script validates the project and creates the Windows distribution in `dist`.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
