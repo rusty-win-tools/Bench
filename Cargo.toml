@@ -1,0 +1,20 @@
+[package]
+name = "bench"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pulse_ui = { path = "ui" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+percent-encoding = "2"
+rfd = "0.15"
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+url = "2"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 2
+strip = true
