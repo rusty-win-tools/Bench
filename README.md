@@ -17,7 +17,7 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `Bench.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/Bench/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 ## Work with a sample
 
@@ -43,6 +43,25 @@ Auto-detection is heuristic: a comma in prose can look like CSV, a number like a
 ## Privacy
 
 Bench makes no network requests, does not watch the clipboard, collect credentials, execute inputs or retain input history on disk. Use synthetic or redacted data, not secrets. Processing and editor undo are in memory; clearing is not a secure memory wipe. Only appearance settings and the shell lock live under `%LOCALAPPDATA%\Bench`. Windows dialogs may remember file paths. System clipboard history/sync and exported files are outside Bench; choose a private local destination. Clipboard text cannot contain NUL; export such output instead.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
+To reuse inputs, drop them into the app first. **Attach last drop** adds up to
+64 local paths to a draft. Saving records the paths in plain text, not the files
+or unsaved changes. Review the list and use **Open inputs in this view** to send
+it through the normal drop handler. Existing format and item limits still apply.
+Removing a workset never removes source files.
+
+From Hub or a shortcut, `Bench.exe --handoff "C:\Example\input"` routes local
+paths through the same import flow at startup. Use supported input types only.
 
 ## Build and tests
 
