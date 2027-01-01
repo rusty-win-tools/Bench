@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
@@ -30,11 +31,15 @@ public sealed partial class MainWindow
     private readonly ComboBox units = new() { Header = "Input time", MinWidth = 154 };
     private readonly ComboBox encoding = new() { Header = "Input encoding", MinWidth = 154 };
     private readonly CheckBox form = new() { Content = "Form style", VerticalAlignment = VerticalAlignment.Bottom };
-    private readonly TextBlock formatHint = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock sizeHint = Caption("");
+    private readonly TextBlock formatHint = Hint("");
+    private readonly TextBlock sizeHint = RustyUi.Cell("", numeric: true, muted: true);
     private readonly ContentControl editorHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ContentControl inspector = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ScrollViewer surface = new();
+    private readonly Border analyzing = RustyUi.Inset(RustyUi.Toolbar(
+        new ProgressRing { IsActive = true, Width = 18, Height = 18 }, Hint("Analyzing locally…")));
+    private const double SplitWidth = 740;
+    private FrameworkElement? previewArea;
     private Grid? activePage;
     private string input = "", selectedView = "Preview", exportName = "Bench";
     private long generation;
@@ -61,21 +66,22 @@ public sealed partial class MainWindow
         });
         Shortcut(open, VirtualKey.O);
         Shortcut(analyze, VirtualKey.Enter);
-        var left = new StackPanel { Spacing = 12 };
-        left.Children.Add(Row(Heading("Input"), new Grid(), open));
-        left.Children.Add(formatHint);
-        left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { units, encoding, form } });
-        left.Children.Add(editorHost);
-        left.Children.Add(sizeHint);
-        left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { analyze, clear } });
-        var split = new Grid { ColumnSpacing = 14, Margin = new(0, 0, 10, 12) };
-        split.ColumnDefinitions.Add(new() { Width = new GridLength(4, GridUnitType.Star), MinWidth = 300 });
-        split.ColumnDefinitions.Add(new() { Width = new GridLength(6, GridUnitType.Star) });
-        split.Children.Add(Card(left));
-        var right = Card(inspector);
-        Grid.SetColumn(right, 1);
-        split.Children.Add(right);
-        surface.Content = split;
+        ToolTipService.SetToolTip(open, "Open a local UTF-8 file (Ctrl+O)");
+        ToolTipService.SetToolTip(analyze, "Analyze the current input (Ctrl+Enter)");
+        var settings = RustyUi.Toolbar(units, encoding, form);
+        var left = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                Row(Heading("Input"), sizeHint, open),
+                settings, editorHost,
+                RustyUi.Toolbar(analyze, clear, RustyUi.Badge("In memory"))
+            }
+        };
+        var split = RustyUi.Pair(Card(left), inspector, SplitWidth, .78);
+        surface.Content = new StackPanel { Spacing = 12, Padding = new(0, 0, 8, 10), Children = { formatHint, split } };
+        surface.SizeChanged += (_, _) => FitWorkspace();
         debounce.Tick += async (_, _) => await GuardAsync(AnalyzeAsync);
         ReplaceInput("");
         for (int i = 0; i < Formats.Length; i++)
@@ -92,9 +98,11 @@ public sealed partial class MainWindow
                 }
                 mode = kind;
                 formatHint.Text = Formats[kind].Help;
+                settings.Visibility = ShowIf(kind is 4 or 5);
                 units.Visibility = ShowIf(kind == 5);
                 encoding.Visibility = form.Visibility = ShowIf(kind == 4);
                 InvalidateAnalysis();
+                FitWorkspace();
                 if (units.ItemsSource == null)
                 {
                     var options = await CallAsync(new { op = "options" });
@@ -118,6 +126,19 @@ public sealed partial class MainWindow
             Key = key,
             Modifiers = shift ? VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift : VirtualKeyModifiers.Control
         });
+    }
+
+    private void FitWorkspace()
+    {
+        double height = surface.ActualHeight;
+        if (editorHost.Content is TextBox editor)
+        {
+            double room = height - (mode is 4 or 5 ? 255 : 180);
+            editor.Height = surface.ActualWidth < SplitWidth + 8
+                ? Math.Clamp(height * .35, 160, 300) : Math.Clamp(room, 220, 960);
+        }
+        if (previewArea is ScrollViewer table) table.MaxHeight = Math.Clamp(height - 310, 185, 570);
+        if (previewArea is TextBox output) output.Height = Math.Clamp(height - 245, 220, 870);
     }
 
     private async Task OpenBenchAsync()
@@ -179,8 +200,8 @@ public sealed partial class MainWindow
         selectedView = "Preview";
         var editor = new TextBox
         {
-            AcceptsReturn = true, Text = text, PlaceholderText = "Type, paste or drop a local UTF-8 file…", MinHeight = 288,
-            Height = 320, TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true, Text = text, PlaceholderText = "Type, paste or drop a local UTF-8 file…",
+            TextWrapping = TextWrapping.Wrap,
             IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, FontFamily = new FontFamily("Cascadia Mono, Consolas")
         };
         AutomationProperties.SetName(editor, "Input to inspect");
@@ -203,12 +224,14 @@ public sealed partial class MainWindow
         };
         editorHost.Content = editor;
         InvalidateAnalysis();
+        FitWorkspace();
     }
 
     private static TextBlock Hint(string message)
     {
         var block = Caption(message);
         block.TextWrapping = TextWrapping.Wrap;
+        block.VerticalAlignment = VerticalAlignment.Center;
         return block;
     }
 
@@ -216,23 +239,30 @@ public sealed partial class MainWindow
     {
         generation++;
         debounce.Stop();
+        previewArea = null;
         int bytes = Encoding.UTF8.GetByteCount(input);
-        sizeHint.Text = $"{bytes:N0} / 262,144 UTF-8 bytes  ·  In memory only";
+        sizeHint.Text = $"{bytes:N0} bytes / 256 KiB";
+        ToolTipService.SetToolTip(sizeHint, $"{bytes:N0} of 262,144 UTF-8 bytes");
         if (bytes == 0)
         {
-            inspector.Content = new StackPanel { Spacing = 12, Children =
-            {
-                Heading("Preview"), Hint("Add text or open a local UTF-8 document. Choose any cell to copy it, or select a transformation to preview the output.")
-            }};
+            inspector.Content = RustyUi.Empty(Formats[mode].Glyph, "Inspect your input",
+                "Type or paste text for live analysis. For a local file, review the input before choosing Analyze.");
         }
         else if (bytes > 256 * 1024) ShowProblem("Input exceeds the 256 KiB limit. Shorten it before analyzing.");
         else if (awaitingReview)
-            inspector.Content = Hint("File loaded. Review the input and format, then choose Analyze or press Ctrl+Enter.");
+            inspector.Content = RustyUi.Empty("\uE8A5", "File ready for review",
+                "Check the input and format, then select Analyze or press Ctrl+Enter.");
         else
         {
-            inspector.Content = Hint("Analyzing locally…");
+            ShowProgress();
             debounce.Start();
         }
+    }
+
+    private void ShowProgress()
+    {
+        previewArea = null;
+        inspector.Content = analyzing;
     }
 
     private void ShowProblem(string message) => inspector.Content = new InfoBar
@@ -246,7 +276,7 @@ public sealed partial class MainWindow
         if (input.Length == 0 || Encoding.UTF8.GetByteCount(input) > 256 * 1024) return;
         awaitingReview = false;
         long requested = ++generation;
-        inspector.Content = Hint("Analyzing locally…");
+        ShowProgress();
         try
         {
             var reply = await CallAsync(new
@@ -300,10 +330,14 @@ public sealed partial class MainWindow
         var views = new[] { "Preview" }.Concat(doc.Outputs.Select(o => o.Name)).ToArray();
         var view = new ComboBox { ItemsSource = views, SelectedIndex = Math.Max(0, Array.IndexOf(views, selectedView)), MinWidth = 130 };
         AutomationProperties.SetName(view, "Preview or transformation");
-        content.Children.Add(Row(Heading(doc.Kind), new Grid(), view));
-        content.Children.Add(Hint(doc.Summary));
+        var summary = Hint(doc.Summary);
+        content.Children.Add(mode == 0
+            ? Row(RustyUi.Badge(doc.Kind), summary, view)
+            : RustyUi.Pair(summary, view, 340, 1.3));
         var detail = new StackPanel { Spacing = 10 };
         content.Children.Add(detail);
+        StackPanel? table = null;
+        ScrollViewer? tableViewport = null;
         void Render()
         {
             if (view.SelectedIndex < 0 || generation != requested) return;
@@ -313,9 +347,11 @@ public sealed partial class MainWindow
             detail.Children.Clear();
             if (view.SelectedIndex == 0)
             {
-                detail.Children.Add(Hint("Select a cell to copy its exact value. Copy and Export below use " + output.Name + "."));
-                if (doc.Limited) detail.Children.Add(Hint("Table preview limited to 500 rows, 32 columns and 4 KiB paths. Output remains complete."));
-                detail.Children.Add(Table(doc));
+                detail.Children.Add(Hint($"Select a cell to copy its value. Copy and Export use the full {output.Name} output."));
+                if (doc.Limited) detail.Children.Add(Hint($"Preview limited to {doc.Rows.Length:N0} rows × {doc.Headers.Length:N0} columns and paths up to 4 KiB. Output is complete."));
+                if (table == null) (table, tableViewport) = Table(doc);
+                previewArea = tableViewport;
+                detail.Children.Add(table);
             }
             else
             {
@@ -323,14 +359,16 @@ public sealed partial class MainWindow
                 if (output.Truncated) detail.Children.Add(Hint("Showing a prefix. Copy and Export use the complete result."));
                 var preview = new TextBox
                 {
-                    AcceptsReturn = true, Text = output.Preview.Replace('\0', '␀'), Height = 274,
+                    AcceptsReturn = true, Text = output.Preview.Replace('\0', '␀'), PlaceholderText = "The result is empty.",
                     IsReadOnly = true, IsSpellCheckEnabled = false, TextWrapping = TextWrapping.Wrap,
                     FontFamily = new FontFamily("Cascadia Mono, Consolas")
                 };
                 AutomationProperties.SetName(preview, $"{output.Name} output");
+                previewArea = preview;
                 detail.Children.Add(preview);
             }
-            var copy = ActionButton("Copy", async () =>
+            FitWorkspace();
+            var copy = ActionButton($"Copy {output.Name}", async () =>
             {
                 if (!IsCurrent()) return;
                 var text = await CallAsync(new { op = "copy", revision = doc.Revision, name = output.Name });
@@ -339,8 +377,8 @@ public sealed partial class MainWindow
                 Notify($"Copied {output.Name}.", InfoBarSeverity.Success);
             }, true);
             copy.IsEnabled = output.Copy;
+            if (!output.Copy) detail.Children.Add(Hint("This result includes a NUL character. Export to preserve it."));
             Shortcut(copy, VirtualKey.C, true);
-            detail.Children.Add(Row(Label($"{output.Name}  ·  {output.Bytes:N0} bytes"), new Grid(), copy));
             var name = new TextBox { Text = exportName, MaxLength = 100 };
             name.TextChanged += (_, _) => exportName = name.Text;
             AutomationProperties.SetName(name, "Export name without extension");
@@ -356,79 +394,101 @@ public sealed partial class MainWindow
                 Notify($"Created {path}", InfoBarSeverity.Success);
             });
             Shortcut(save, VirtualKey.S);
-            detail.Children.Add(Row(Caption("Name"), name, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-                Children = { Caption("." + output.Ext), save } }));
+            detail.Children.Add(Row(Hint("File name"), name, Hint("." + output.Ext)));
+            detail.Children.Add(RustyUi.Toolbar(copy, save, RustyUi.Cell($"{output.Bytes:N0} bytes", numeric: true, muted: true)));
         }
         view.SelectionChanged += (_, _) => Render();
         Render();
-        inspector.Content = content;
+        inspector.Content = Card(content);
     }
 
-    private StackPanel Table(Analysis doc)
+    private (StackPanel Panel, ScrollViewer Viewport) Table(Analysis doc)
     {
         const int pageSize = 12;
         int offset = 0;
-        var filter = new TextBox { PlaceholderText = "Filter preview rows…" };
+        var filter = new TextBox { PlaceholderText = "Filter preview rows…", IsSpellCheckEnabled = false };
         AutomationProperties.SetName(filter, "Filter preview rows");
+        var lines = new StackPanel { Spacing = 2 };
         var scroll = new ScrollViewer
         {
             HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 220
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = lines
         };
+        AutomationProperties.SetName(scroll, $"{doc.Kind} preview table");
         var previous = IconButton("\uE76B", "Previous rows");
         var next = IconButton("\uE76C", "Next rows");
         var status = Caption("");
         status.VerticalAlignment = VerticalAlignment.Center;
-        var grid = new Grid { ColumnSpacing = 4, RowSpacing = 2 };
-        scroll.Content = grid;
-        foreach (var title in doc.Headers)
-            grid.ColumnDefinitions.Add(new() { Width = new GridLength(doc.Headers.Length > 2 ? 144 : 180) });
+        status.HorizontalAlignment = HorizontalAlignment.Center;
+        var empty = RustyUi.Inset(Hint("No matching rows. Clear the filter or try a different value."));
+
+        static bool Number(string value) => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+        var columns = doc.Headers.Select((title, index) =>
+        {
+            var values = doc.Rows.Select(row => row[index]).Where(v => v.Length > 0).ToArray();
+            int length = values.Select(v => v.Length).Append(title.Length).Max();
+            return (Title: title, Width: Math.Clamp(8d * length + 24, 90, 190), Numeric: values.Length > 0 && values.All(Number));
+        }).ToArray();
+        double minimumWidth = columns.Sum(c => c.Width);
+        lines.Width = minimumWidth;
+        scroll.SizeChanged += (_, e) => lines.Width = Math.Max(minimumWidth, e.NewSize.Width - 14);
+
+        FrameworkElement Header(int index)
+        {
+            var column = columns[index];
+            var title = RustyUi.Cell(column.Title, column.Numeric, muted: true);
+            title.Margin = new(7, 5, 7, 5);
+            return title;
+        }
+        var header = RustyUi.Inset(RustyUi.Cells(columns.Select((c, i) => (Header(i), c.Width)).ToArray()));
+        header.Padding = new(0);
+        header.BorderThickness = new(0);
+
+        FrameworkElement Cell(string value, int index)
+        {
+            var column = columns[index];
+            int limit = Math.Min(240, value.Length);
+            if (limit < value.Length && char.IsHighSurrogate(value[limit - 1])) limit--;
+            string shown = value.Length == 0 ? "(empty)" : value[..limit]
+                .Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t").Replace("\0", "\\0");
+            if (limit < value.Length) shown += "…";
+            var button = ActionButton("", () =>
+            {
+                CopyValue(value);
+                Notify("Copied cell.", InfoBarSeverity.Success);
+                return Task.CompletedTask;
+            });
+            button.Style = StyleFor("SubtleButtonStyle");
+            button.Content = RustyUi.Cell(shown, column.Numeric || Number(value), value.Length == 0);
+            button.Padding = new(7, 3, 7, 3);
+            button.BorderThickness = new(0);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            ToolTipService.SetToolTip(button, shown);
+            AutomationProperties.SetName(button, $"Copy {column.Title}: {shown}");
+            return button;
+        }
+
         void Render()
         {
             var rows = doc.Rows.Where(row => row.Any(value => value.Contains(filter.Text, StringComparison.OrdinalIgnoreCase))).ToArray();
             previous.IsEnabled = offset > 0;
             next.IsEnabled = offset + pageSize < rows.Length;
-            status.Text = rows.Length == 0 ? "No matching rows" : $"{offset + 1}–{Math.Min(rows.Length, offset + pageSize)} of {rows.Length}";
-            grid.Children.Clear();
-            grid.RowDefinitions.Clear();
-            foreach (var row in new[] { doc.Headers }.Concat(rows.Skip(offset).Take(pageSize)))
-            {
-                int index = grid.RowDefinitions.Count;
-                grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                for (int col = 0; col < row.Length; col++)
-                {
-                    string value = row[col];
-                    FrameworkElement cell;
-                    if (index == 0) cell = Label(value);
-                    else
-                    {
-                        string shown = value.Length == 0 ? "(empty)" : value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t").Replace("\0", "\\0");
-                        var button = ActionButton("", () =>
-                        {
-                            CopyValue(value);
-                            Notify("Copied cell.", InfoBarSeverity.Success);
-                            return Task.CompletedTask;
-                        });
-                        button.Content = new TextBlock { Text = shown, TextTrimming = TextTrimming.CharacterEllipsis };
-                        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                        string brief = shown.Length > 240 ? shown[..240] + "…" : shown;
-                        ToolTipService.SetToolTip(button, brief);
-                        AutomationProperties.SetName(button, $"Copy {doc.Headers[col]}: {brief}");
-                        cell = button;
-                    }
-                    Grid.SetColumn(cell, col);
-                    Grid.SetRow(cell, index);
-                    grid.Children.Add(cell);
-                }
-            }
+            status.Text = rows.Length == 0 ? "0 rows" : $"{offset + 1:N0}–{Math.Min(rows.Length, offset + pageSize):N0} of {rows.Length:N0}";
+            empty.Visibility = ShowIf(rows.Length == 0);
+            scroll.Visibility = ShowIf(rows.Length != 0);
+            lines.Children.Clear();
+            lines.Children.Add(header);
+            foreach (var row in rows.Skip(offset).Take(pageSize))
+                lines.Children.Add(RustyUi.Cells(columns.Select((c, i) => (Cell(row[i], i), c.Width)).ToArray()));
             scroll.ChangeView(null, 0, null);
         }
         filter.TextChanged += (_, _) => { offset = 0; Render(); };
         previous.Click += (_, _) => { offset -= pageSize; Render(); };
         next.Click += (_, _) => { offset += pageSize; Render(); };
         Render();
-        return new StackPanel { Spacing = 6, Children = { filter, scroll, Row(previous, status, next) } };
+        var controls = RustyUi.Pair(filter, Row(previous, status, next), 390, 1.28);
+        return (new StackPanel { Spacing = 8, Children = { controls, scroll, empty } }, scroll);
     }
 
     partial void OnPreviewClosed() => debounce.Stop();
