@@ -49,7 +49,14 @@ Auto-detection is heuristic: a comma in prose can look like CSV, a number like a
 
 ## Privacy
 
-Bench makes no network requests, does not watch the clipboard, collect credentials, execute inputs or retain input history on disk. Use synthetic or redacted data, not secrets. Processing and editor undo are in memory; clearing is not a secure memory wipe. Only appearance settings and the shell lock live under `%LOCALAPPDATA%\Rusty\Bench.WinUI`. Windows dialogs may remember file paths. System clipboard history/sync and exported files are outside Bench; choose a private local destination. Clipboard text cannot contain NUL; export such output instead.
+Apart from optional update checks, Bench makes no network requests, does not watch the clipboard, collect credentials, execute inputs or retain input history on disk. Use synthetic or redacted data, not secrets. Processing and editor undo are in memory; clearing is not a secure memory wipe. Appearance settings, optional update preferences and the shell lock live under `%LOCALAPPDATA%\Rusty\Bench.WinUI`. Windows dialogs may remember file paths. System clipboard history/sync and exported files are outside Bench; choose a private local destination. Clipboard text cannot contain NUL; export such output instead.
+
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
 
 ## Worksets and offline guide
 
